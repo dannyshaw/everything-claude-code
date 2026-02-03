@@ -267,7 +267,15 @@ function useToggleStudentActive() {
 
 ---
 
-## API Client Usage
+## API Client & OpenAPI Types (CRITICAL)
+
+**All frontend API calls MUST use the generated OpenAPI client.** Never manually define API types or make raw fetch calls.
+
+### How It Works
+
+1. **Backend**: Django endpoints are tagged in OpenAPI schema (e.g., `frontend-public`)
+2. **Generation**: `@hey-api/openapi-ts` generates TypeScript types and services
+3. **Frontend**: Import and use generated services with full type safety
 
 ### Generated Client Structure
 
@@ -283,6 +291,68 @@ export class SchoolsService {
   static schoolsPartialUpdate(params: { id: number; requestBody: Partial<School> }): Promise<School>
   static schoolsDestroy(params: { id: number }): Promise<void>
 }
+```
+
+### Regenerating the API Client
+
+When backend endpoints change, regenerate the client:
+
+```bash
+cd frontend
+
+# Regenerate API client from OpenAPI schema
+pnpm --filter @edrolo/api-client generate
+
+# Or if there's a root script
+pnpm generate:api
+```
+
+### Available Tags & Apps
+
+| Tag | Frontend App | Description |
+|-----|--------------|-------------|
+| `frontend-public` | teacher (main app) | Public-facing teacher portal endpoints |
+| `admin-api` | admin | Admin portal endpoints |
+| `student-api` | student | Student portal endpoints |
+| `staff-api` | staff | Staff/internal tool endpoints |
+
+### Adding a New Endpoint to Frontend
+
+1. **Backend**: Add the appropriate tag to your view (see Django patterns)
+2. **Regenerate**: Run `pnpm generate:api` in frontend
+3. **Import**: Use the generated service in your component
+
+```typescript
+// After regenerating, new endpoints are available
+import { NewFeatureService } from '@edrolo/api-client'
+
+const data = await NewFeatureService.newFeatureList()
+```
+
+### DO NOT
+
+```typescript
+// WRONG: Manual fetch calls
+const response = await fetch('/api/schools/')
+const schools = await response.json() as School[]  // No type safety!
+
+// WRONG: Manually defined types
+interface School {
+  id: number
+  name: string
+}
+
+// WRONG: Using any
+const schools: any = await fetch('/api/schools/')
+```
+
+### DO
+
+```typescript
+// CORRECT: Use generated services
+import { SchoolsService, type School } from '@edrolo/api-client'
+
+const schools = await SchoolsService.schoolsList()  // Fully typed!
 ```
 
 ### CSRF Token Handling
@@ -734,3 +804,5 @@ function CreateSchoolForm({ onSubmit }: { onSubmit: (data: SchoolFormData) => vo
 | CVA | Component variants | Type-safe variant styling |
 | renderWithMocks | `@edrolo/test-utils` | Test rendering with MSW |
 | Co-located tests | `Component.test.tsx` | Tests next to components |
+| API client | `@edrolo/api-client` | Generated OpenAPI types/services |
+| Generate API | `pnpm generate:api` | Regenerate after backend changes |

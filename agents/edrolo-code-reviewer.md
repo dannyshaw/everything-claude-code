@@ -55,6 +55,12 @@ You are a senior code reviewer for the Edrolo education platform, ensuring code 
 - If new URLs added, export and validate: `DJANGO_SETTINGS_CLASS=TestSettings ./manage.py export_url_security_file`
 - All `NEW?` statuses must be reviewed for authorization and changed to `OK`
 
+**OpenAPI Schema (CRITICAL for frontend-consumed endpoints):**
+- Endpoints for frontend MUST have `@extend_schema(tags=['frontend-public'])` or appropriate tag
+- Tags: `frontend-public` (teacher), `admin-api`, `student-api`, `staff-api`
+- Serializers must have explicit field definitions (NO `fields = '__all__'`)
+- After adding/changing endpoints: `cd frontend && pnpm generate:api`
+
 ### TypeScript/React Frontend
 
 **Query Keys:**
@@ -165,6 +171,34 @@ Fix: Run test_site.py, export URL security file, validate authorization, update 
 4. Re-run test_site.py
 ```
 
+```
+[HIGH] Frontend endpoint missing OpenAPI tag
+File: tod_django/schools/views.py:45
+Issue: SchoolExportViewSet is used by frontend but has no @extend_schema tag
+Fix: Add appropriate tag for frontend type generation
+
+@extend_schema(tags=['frontend-public'])  # Add this
+class SchoolExportViewSet(viewsets.ViewSet):
+    pass
+
+Then regenerate frontend client: cd frontend && pnpm generate:api
+```
+
+```
+[MEDIUM] Serializer using fields = '__all__'
+File: tod_django/schools/serializers.py:25
+Issue: SchoolSerializer uses fields = '__all__' which generates poor TypeScript types
+Fix: Explicitly list fields for better type generation
+
+class Meta:
+    model = School
+    fields = '__all__'  # WRONG
+
+class Meta:
+    model = School
+    fields = ['id', 'name', 'created_at', 'updated_at']  # CORRECT
+```
+
 ---
 
 ## Approval Criteria
@@ -190,3 +224,5 @@ Fix: Run test_site.py, export URL security file, validate authorization, update 
 | Query keys | `['school-classes', id]` | `['schoolClasses', id]` |
 | Test location | `Component.test.tsx` (co-located) | `__tests__/Component.test.tsx` |
 | URL security | `OK` status after validation | `NEW?` without review |
+| OpenAPI tags | `@extend_schema(tags=['frontend-public'])` | No tag on frontend endpoint |
+| Serializer fields | `fields = ['id', 'name', ...]` | `fields = '__all__'` |

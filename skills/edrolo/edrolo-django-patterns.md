@@ -638,6 +638,143 @@ students = Student.objects.annotate(
 
 ---
 
+## OpenAPI Schema & Frontend Integration (CRITICAL)
+
+Frontend apps consume APIs via generated TypeScript clients from the OpenAPI schema. **Every endpoint consumed by frontend MUST be properly tagged and have well-defined serializers.**
+
+### OpenAPI Tags by Frontend App
+
+| Tag | Frontend App | Usage |
+|-----|--------------|-------|
+| `frontend-public` | teacher (main app) | Teacher portal endpoints |
+| `admin-api` | admin | Admin portal endpoints |
+| `student-api` | student | Student portal endpoints |
+| `staff-api` | staff | Staff/internal tool endpoints |
+
+### Tagging Endpoints for Frontend
+
+#### ViewSet with Tag
+
+```python
+from drf_spectacular.utils import extend_schema
+
+@extend_schema(tags=['frontend-public'])
+class SchoolViewSet(viewsets.ModelViewSet):
+    """
+    Schools API - consumed by teacher frontend.
+    """
+    queryset = School.objects.all()
+    serializer_class = SchoolSerializer
+```
+
+#### APIView with Tag
+
+```python
+from drf_spectacular.utils import extend_schema
+
+class SchoolDashboardAPIView(APIView):
+    @extend_schema(
+        tags=['frontend-public'],
+        responses={200: SchoolDashboardSerializer}
+    )
+    def get(self, request, school_pk):
+        # ...
+        return Response(data)
+```
+
+#### Per-Action Tags
+
+```python
+class SchoolViewSet(viewsets.ModelViewSet):
+    @extend_schema(tags=['frontend-public'])
+    def list(self, request):
+        # Available to frontend
+        pass
+
+    @extend_schema(tags=['admin-api'])
+    def destroy(self, request, pk=None):
+        # Only available to admin frontend
+        pass
+```
+
+### Serializer Requirements
+
+For endpoints to generate proper TypeScript types, serializers MUST:
+
+1. **Define all fields explicitly**
+2. **Use proper field types**
+3. **Include nested serializers for relationships**
+
+```python
+# CORRECT: Well-defined serializer
+class SchoolSerializer(serializers.ModelSerializer):
+    student_count = serializers.IntegerField(source='stache_student_count', read_only=True)
+    settings = SchoolSettingsSerializer(read_only=True)  # Nested serializer
+
+    class Meta:
+        model = School
+        fields = ['id', 'name', 'student_count', 'settings', 'created_at', 'updated_at']
+
+
+# WRONG: Generates poor TypeScript types
+class SchoolSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = School
+        fields = '__all__'  # Avoid - unclear what's included
+```
+
+### Response Type Documentation
+
+Always document response types for complex endpoints:
+
+```python
+from drf_spectacular.utils import extend_schema, OpenApiResponse
+
+class SchoolStatsAPIView(APIView):
+    @extend_schema(
+        tags=['frontend-public'],
+        responses={
+            200: OpenApiResponse(
+                response=SchoolStatsSerializer,
+                description='School statistics'
+            ),
+            404: OpenApiResponse(description='School not found'),
+        }
+    )
+    def get(self, request, school_pk):
+        pass
+```
+
+### Adding New Frontend App
+
+When creating endpoints for a new frontend app:
+
+1. **Define a new tag** (e.g., `new-app-api`)
+2. **Update OpenAPI schema generation** to include the tag
+3. **Configure frontend client generation** for the new tag
+4. **Document the tag** in this file
+
+```python
+# 1. Tag your endpoints
+@extend_schema(tags=['new-app-api'])
+class NewAppViewSet(viewsets.ModelViewSet):
+    pass
+
+# 2. Update schema generation config (if tag filtering is used)
+# 3. Generate frontend client: pnpm generate:api
+```
+
+### Checklist When Adding Frontend-Consumed Endpoints
+
+- [ ] Added appropriate tag (`frontend-public`, `admin-api`, etc.)
+- [ ] Serializer has explicit field definitions (no `fields = '__all__'`)
+- [ ] Nested relationships use proper serializers
+- [ ] Response types documented with `@extend_schema`
+- [ ] Regenerated frontend client (`pnpm generate:api`)
+- [ ] Frontend can import and use the generated service
+
+---
+
 ## API Response Patterns
 
 ### Direct Response (No Envelope)
@@ -687,3 +824,4 @@ def create(self, request):
 | Is*/Has*/Can* | Permissions | Role/permission/action checks |
 | Factory | Tests | Test data generation |
 | URL Security Spec | `url_security_spec.csv` | Validate new endpoint authorization |
+| OpenAPI Tags | `@extend_schema(tags=[...])` | Tag endpoints for frontend consumption |
