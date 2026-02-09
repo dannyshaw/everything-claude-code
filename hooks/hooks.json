@@ -3,36 +3,6 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "tool == \"Bash\" && tool_input.command matches \"(npm run dev|pnpm( run)? dev|yarn dev|bun run dev)\"",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node -e \"console.error('[Hook] BLOCKED: Dev server must run in tmux for log access');console.error('[Hook] Use: tmux new-session -d -s dev \\\"npm run dev\\\"');console.error('[Hook] Then: tmux attach -t dev');process.exit(1)\""
-          }
-        ],
-        "description": "Block dev servers outside tmux - ensures you can access logs"
-      },
-      {
-        "matcher": "tool == \"Bash\" && tool_input.command matches \"(npm (install|test)|pnpm (install|test)|yarn (install|test)?|bun (install|test)|cargo build|make|docker|pytest|vitest|playwright)\"",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node -e \"if(!process.env.TMUX){console.error('[Hook] Consider running in tmux for session persistence');console.error('[Hook] tmux new -s dev  |  tmux attach -t dev')}\""
-          }
-        ],
-        "description": "Reminder to use tmux for long-running commands"
-      },
-      {
-        "matcher": "tool == \"Bash\" && tool_input.command matches \"git push\"",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node -e \"console.error('[Hook] Review changes before push...');console.error('[Hook] Continuing with push (remove this hook to add interactive review)')\""
-          }
-        ],
-        "description": "Reminder before git push to review changes"
-      },
-      {
         "matcher": "tool == \"Write\" && tool_input.file_path matches \"\\\\.(md|txt)$\" && !(tool_input.file_path matches \"README\\\\.md|CLAUDE\\\\.md|AGENTS\\\\.md|CONTRIBUTING\\\\.md\")",
         "hooks": [
           {
@@ -51,6 +21,16 @@
           }
         ],
         "description": "Suggest manual compaction at logical intervals"
+      },
+      {
+        "matcher": "tool == \"Bash\" && tool_input.command matches \"pytest.*tod_django\" && !(tool_input.command matches \"DJANGO_SETTINGS_CLASS\")",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"console.error('[Hook] BLOCKED: pytest must use TestSettings');console.error('[Hook] Use: DJANGO_SETTINGS_CLASS=TestSettings pytest ...');process.exit(1)\""
+          }
+        ],
+        "description": "Block pytest without DJANGO_SETTINGS_CLASS=TestSettings"
       }
     ],
     "PreCompact": [
@@ -89,46 +69,75 @@
         "description": "Log PR URL and provide review command after PR creation"
       },
       {
-        "matcher": "tool == \"Bash\" && tool_input.command matches \"(npm run build|pnpm build|yarn build)\"",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node -e \"let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{console.error('[Hook] Build completed - async analysis running in background');console.log(d)})\"",
-            "async": true,
-            "timeout": 30
-          }
-        ],
-        "description": "Example: async hook for build analysis (runs in background without blocking)"
-      },
-      {
         "matcher": "tool == \"Edit\" && tool_input.file_path matches \"\\\\.(ts|tsx|js|jsx)$\"",
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){try{execSync('npx prettier --write \"'+p+'\"',{stdio:['pipe','pipe','pipe']})}catch(e){}}console.log(d)})\""
+            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');const path=require('path');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){let dir=path.dirname(p);while(dir!==path.dirname(dir)&&!fs.existsSync(path.join(dir,'package.json'))){dir=path.dirname(dir)}if(fs.existsSync(path.join(dir,'package.json'))){try{execSync('pnpm prettier --write \"'+p+'\"',{cwd:dir,stdio:['pipe','pipe','pipe']})}catch(e){}}}console.log(d)})\""
           }
         ],
-        "description": "Auto-format JS/TS files with Prettier after edits"
+        "description": "Auto-format TS/JS files with pnpm prettier after edits (~200ms)"
+      },
+      {
+        "matcher": "tool == \"Edit\" && tool_input.file_path matches \"\\\\.py$\"",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){try{execSync('ruff format \"'+p+'\"',{stdio:['pipe','pipe','pipe']});execSync('ruff check --fix --quiet \"'+p+'\"',{stdio:['pipe','pipe','pipe']})}catch(e){}}console.log(d)})\""
+          }
+        ],
+        "description": "Auto-format Python files with ruff format + check --fix after edits (~100ms)"
+      },
+      {
+        "matcher": "tool == \"Edit\" && tool_input.file_path matches \"urls\\\\.py$\"",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{console.error('[Hook] URL file modified - remember to run URL security test:');console.error('  DJANGO_SETTINGS_CLASS=TestSettings pytest test_site.py -v');console.log(d)})\""
+          }
+        ],
+        "description": "Remind about URL security test when urls.py is modified"
+      },
+      {
+        "matcher": "tool == \"Edit\" && tool_input.file_path matches \"views\\\\.py$\"",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){const c=fs.readFileSync(p,'utf8');if(/(ViewSet|APIView)/.test(c)&&!/@extend_schema/.test(c)){console.error('[Hook] View file has ViewSet/APIView but no @extend_schema tag');console.error('[Hook] Add tags for frontend type generation: @extend_schema(tags=[\\'frontend-public\\'])');}}console.log(d)})\""
+          }
+        ],
+        "description": "Remind about OpenAPI tags when views.py is modified without @extend_schema"
+      },
+      {
+        "matcher": "tool == \"Edit\" && tool_input.file_path matches \"serializers\\\\.py$\"",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){const c=fs.readFileSync(p,'utf8');if(/fields\\s*=\\s*['\"]__all__['\"]/.test(c)){console.error('[Hook] WARNING: serializer uses fields = \\'__all__\\'');console.error('[Hook] Use explicit field list for better TypeScript type generation');}}console.log(d)})\""
+          }
+        ],
+        "description": "Warn about fields='__all__' in serializers"
       },
       {
         "matcher": "tool == \"Edit\" && tool_input.file_path matches \"\\\\.(ts|tsx)$\"",
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');const path=require('path');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){let dir=path.dirname(p);while(dir!==path.dirname(dir)&&!fs.existsSync(path.join(dir,'tsconfig.json'))){dir=path.dirname(dir)}if(fs.existsSync(path.join(dir,'tsconfig.json'))){try{const r=execSync('npx tsc --noEmit --pretty false 2>&1',{cwd:dir,encoding:'utf8',stdio:['pipe','pipe','pipe']});const lines=r.split('\\n').filter(l=>l.includes(p)).slice(0,10);if(lines.length)console.error(lines.join('\\n'))}catch(e){const lines=(e.stdout||'').split('\\n').filter(l=>l.includes(p)).slice(0,10);if(lines.length)console.error(lines.join('\\n'))}}}console.log(d)})\""
+            "command": "node -e \"const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){const c=fs.readFileSync(p,'utf8');if(/fetch\\s*\\(/.test(c)&&/@edrolo\\/api-client/.test(c)===false){console.error('[Hook] WARNING: raw fetch() detected without api-client import');console.error('[Hook] Use generated services from @edrolo/api-client instead');}}console.log(d)})\"",
+            "async": true
           }
         ],
-        "description": "TypeScript check after editing .ts/.tsx files"
+        "description": "Warn about raw fetch calls instead of generated API client"
       },
       {
-        "matcher": "tool == \"Edit\" && tool_input.file_path matches \"\\\\.(ts|tsx|js|jsx)$\"",
+        "matcher": "tool == \"Write\" && tool_input.file_path matches \"\\\\.test\\\\.(ts|tsx)$\"",
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&fs.existsSync(p)){const c=fs.readFileSync(p,'utf8');const lines=c.split('\\n');const matches=[];lines.forEach((l,idx)=>{if(/console\\.log/.test(l))matches.push((idx+1)+': '+l.trim())});if(matches.length){console.error('[Hook] WARNING: console.log found in '+p);matches.slice(0,5).forEach(m=>console.error(m));console.error('[Hook] Remove console.log before committing')}}console.log(d)})\""
+            "command": "node -e \"const path=require('path');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const i=JSON.parse(d);const p=i.tool_input?.file_path;if(p&&p.includes('__tests__')){console.error('[Hook] WARNING: Test file in __tests__ folder');console.error('[Hook] Tests should be co-located: Component.test.tsx next to Component.tsx');}console.log(d)})\""
           }
         ],
-        "description": "Warn about console.log statements after edits"
+        "description": "Warn about tests in __tests__ folders instead of co-located"
       }
     ],
     "Stop": [
@@ -137,10 +146,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{execSync('git rev-parse --git-dir',{stdio:'pipe'})}catch{console.log(d);process.exit(0)}try{const files=execSync('git diff --name-only HEAD',{encoding:'utf8',stdio:['pipe','pipe','pipe']}).split('\\n').filter(f=>/\\.(ts|tsx|js|jsx)$/.test(f)&&fs.existsSync(f));let hasConsole=false;for(const f of files){if(fs.readFileSync(f,'utf8').includes('console.log')){console.error('[Hook] WARNING: console.log found in '+f);hasConsole=true}}if(hasConsole)console.error('[Hook] Remove console.log statements before committing')}catch(e){}console.log(d)})\""
+            "command": "node -e \"const{execSync}=require('child_process');const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{execSync('git rev-parse --git-dir',{stdio:'pipe'})}catch{console.log(d);process.exit(0)}try{const files=execSync('git diff --name-only HEAD',{encoding:'utf8',stdio:['pipe','pipe','pipe']}).split('\\n').filter(Boolean);const pyFiles=files.filter(f=>/\\.py$/.test(f)&&fs.existsSync(f));const tsFiles=files.filter(f=>/\\.(ts|tsx|js|jsx)$/.test(f)&&fs.existsSync(f));let warnings=[];pyFiles.forEach(f=>{const c=fs.readFileSync(f,'utf8');if(/print\\s*\\(/.test(c))warnings.push(f+': print() found');if(/pdb/.test(c))warnings.push(f+': pdb found')});tsFiles.forEach(f=>{const c=fs.readFileSync(f,'utf8');if(/console\\.log/.test(c))warnings.push(f+': console.log found')});if(warnings.length){console.error('[Hook] Debug statements in modified files:');warnings.slice(0,10).forEach(w=>console.error('  '+w))}}catch(e){}console.log(d)})\""
           }
         ],
-        "description": "Check for console.log in modified files after each response"
+        "description": "Check for debug statements (print/pdb/console.log) in modified files"
       }
     ],
     "SessionEnd": [
