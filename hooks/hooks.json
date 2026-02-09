@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"console.error('[Hook] BLOCKED: pytest must use TestSettings');console.error('[Hook] Use: DJANGO_SETTINGS_CLASS=TestSettings pytest ...');process.exit(1)\""
+            "command": "node -e \"console.error('[Hook] BLOCKED: pytest must use TestSettings');console.error('[Hook] Use: DJANGO_SETTINGS_CLASS=TestSettings pytest ...');process.exit(2)\""
           }
         ],
         "description": "Block pytest without DJANGO_SETTINGS_CLASS=TestSettings"
